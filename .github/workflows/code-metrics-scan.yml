@@ -1,0 +1,95 @@
+name: Multi-repository Code Metrics Scan
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily 01:00 Beijing Time (UTC+8) -> 17:00 UTC previous day
+    - cron: '0 17 * * *'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: multi-repo-code-metrics
+  cancel-in-progress: false
+
+jobs:
+  metrics-scan:
+    name: Scan ${{ matrix.repository }} @ ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - repository: tile-ai/tilelang
+            ref: main
+          - repository: tile-ai/tilelang-mlir-ascend
+            ref: main
+          - repository: sgl-project/sgl-kernel-npu
+            ref: main
+          - repository: sgl-project/sglang
+            ref: main
+          - repository: triton-lang/triton-ascend
+            ref: main
+
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+
+      - name: Verify scan target
+        shell: bash
+        env:
+          EXPECTED_REPO: ${{ matrix.repository }}
+          EXPECTED_REF: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+
+          remote="$(git remote get-url origin)"
+          branch="$(git branch --show-current)"
+          commit="$(git rev-parse HEAD)"
+          expected="https://github.com/${EXPECTED_REPO}"
+
+          # Normalize optional trailing slash and .git suffix.
+          remote="${remote%/}"
+          remote="${remote%.git}"
+
+          if [[ "$remote" != "$expected" ]]; then
+            echo "::error::Unexpected repository remote URL"
+            exit 1
+          fi
+
+          if [[ "$branch" != "$EXPECTED_REF" ]]; then
+            echo "::error::Unexpected branch: ${branch}"
+            exit 1
+          fi
+
+          echo "Target repository: ${remote}"
+          echo "Target branch: ${branch}"
+          echo "Target commit: ${commit}"
+          echo "Tracked files: $(git ls-files | wc -l)"
+          echo "Workspace size: $(du -sh . | cut -f1)"
+          df -h .
+
+          {
+            echo "### Scan target"
+            echo "- Repository: ${EXPECTED_REPO}"
+            echo "- Branch: ${branch}"
+            echo "- Commit: ${commit}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan and report code metrics
+        id: metrics
+        uses: openlibing/code-metrics-action@v1.1.0
+        # All inputs intentionally omitted: plugin infers gitUrl/branchName/commitId
+        # from the scanned repository's git metadata.
