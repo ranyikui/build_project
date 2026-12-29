@@ -90,6 +90,6 @@ jobs:
 
       - name: Scan and report code metrics
         id: metrics
-        uses: openlibing/code-metrics-action@v1.1.0
+        uses: openlibing/code-metrics-action@204ab3f66fa27ca58c9a1461e8ae287e27f416cb # v1.1.1
         # All inputs intentionally omitted: plugin infers gitUrl/branchName/commitId
         # from the scanned repository's git metadata.
